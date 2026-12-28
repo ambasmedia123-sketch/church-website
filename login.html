@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1 id="title">Sign in</h1></header>
+<main>
+  <form id="form">
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="password" type="password" placeholder="Password" required>
+    <button>Sign in</button>
+  </form>
+  <p id="msg"></p>
+  <p><a href="index.html">Back to home</a></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const roles = ["member", "admin", "accountant", "secretary"];
+const asked = new URLSearchParams(location.search).get("role");
+const role = roles.includes(asked) ? asked : "member";
+const $ = id => document.getElementById(id);
+$("title").textContent = role[0].toUpperCase() + role.slice(1) + " login";
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  $("msg").textContent = "Signing in…";
+  const { data, error } = await db.auth.signInWithPassword({
+    email: $("email").value, password: $("password").value
+  });
+  if (error) return $("msg").textContent = error.message;
+  if (await getRole(data.user.id) !== role) {
+    await db.auth.signOut();
+    return $("msg").textContent = "This account cannot use the " + role + " login.";
+  }
+  location.href = "dashboard.html";
+};
+</script>
+</body>
+</html>
