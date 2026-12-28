@@ -67,6 +67,7 @@ function go() {
   document.querySelectorAll("#menu a").forEach(a => a.classList.toggle("on", a.hash === "#" + page));
 }
 for (const id in pages) add("a", pages[id], $("menu")).href = "#" + id;
+add("a", "🖼️ Photo Gallery", $("menu")).href = "gallery.html";
 onhashchange = go;
 go();
 
