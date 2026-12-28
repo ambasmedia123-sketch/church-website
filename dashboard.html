@@ -13,9 +13,14 @@
     <a href="members.html">Membership</a>
     <a href="gallery.html">Photo gallery</a>
     <a href="news.html">News and events</a>
+    <a id="people" href="users.html" hidden>Users and roles</a>
     <a id="look" href="settings.html" hidden>Appearance settings</a>
     <button id="out">Sign out</button>
   </nav>
+  <h2>Change my password</h2>
+  <input id="pass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password">
+  <button id="change">Change password</button>
+  <p id="msg"></p>
 </main>
 <style>[hidden]{display:none!important}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -26,8 +31,15 @@
   if (!user) return location.href = "index.html";
   const role = await getRole(user.id);
   document.getElementById("title").textContent = role ? role[0].toUpperCase() + role.slice(1) + " dashboard" : "No role found";
-  if (role === "admin") document.getElementById("look").hidden = false;
+  if (role === "admin") document.getElementById("look").hidden = document.getElementById("people").hidden = false;
 })();
+document.getElementById("change").onclick = async () => {
+  const msg = document.getElementById("msg"), password = document.getElementById("pass").value;
+  if (password.length < 8) return msg.textContent = "Use at least 8 characters.";
+  const { error } = await db.auth.updateUser({ password });
+  msg.textContent = error ? error.message : "Password changed.";
+  if (!error) document.getElementById("pass").value = "";
+};
 document.getElementById("out").onclick = async () => {
   await db.auth.signOut();
   location.href = "index.html";
