@@ -62,19 +62,3 @@ applyTheme();
   });
   document.body.prepend(nav);
 })();
-
-// Home page: see-through bar lying over the picture
-(function () {
-  const top = document.querySelector("body.home .top"), nav = document.getElementById("site-nav");
-  if (!top || !nav) return;
-  const wrap = document.createElement("div");
-  wrap.id = "overlay";
-  wrap.append(nav, top);
-  document.body.prepend(wrap);
-  const style = document.createElement("style");
-  style.textContent = "#overlay{position:absolute;top:0;left:0;right:0;z-index:5;background:linear-gradient(rgba(0,0,0,.6),transparent);text-shadow:0 1px 4px #000}" +
-    "#overlay #site-nav,#overlay .top{background:transparent;border:0}" +
-    "#overlay #site-nav.open{background:rgba(0,0,0,.85)}" +
-    ".home .hero{min-height:100vh}";
-  document.head.append(style);
-})();
