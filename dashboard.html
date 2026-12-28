@@ -10,7 +10,9 @@
 <header><h1 id="title">Loading…</h1></header>
 <main>
   <nav>
+    <a href="portal.html">My member portal</a>
     <a href="members.html">Membership</a>
+    <a id="care" href="care.html" hidden>Member care</a>
     <a href="gallery.html">Photo gallery</a>
     <a href="news.html">News and events</a>
     <a id="people" href="users.html" hidden>Users and roles</a>
@@ -31,6 +33,8 @@
   if (!user) return location.href = "index.html";
   const role = await getRole(user.id);
   document.getElementById("title").textContent = role ? role[0].toUpperCase() + role.slice(1) + " dashboard" : "No role found";
+  if (role === "member") return location.replace("portal.html");
+  if (role === "admin" || role === "secretary") document.getElementById("care").hidden = false;
   if (role === "admin") document.getElementById("look").hidden = document.getElementById("people").hidden = false;
 })();
 document.getElementById("change").onclick = async () => {
