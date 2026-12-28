@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appearance</title>
+<link rel="stylesheet" href="style.css">
+<style>
+[hidden]{display:none!important}
+label{display:block;margin-bottom:12px;font-weight:600}
+input[type=color]{height:48px;padding:4px}
+.slide img{width:100%;border-radius:8px}
+</style>
+</head>
+<body>
+<header><h1>Appearance</h1></header>
+<main>
+  <p><a href="dashboard.html">Back to dashboard</a></p>
+  <p id="msg">Loading…</p>
+  <div id="panel" hidden>
+    <label>Main colour (keep it dark) <input id="primary_color" type="color"></label>
+    <label>Button colour (keep it light) <input id="accent_color" type="color"></label>
+    <label>Font <select id="font"><option>Montserrat</option><option>Poppins</option><option>Lato</option><option>Nunito</option><option>Merriweather</option><option>Playfair Display</option></select></label>
+    <button id="save">Save colours and font</button>
+    <h2>Logo</h2>
+    <input id="logo" type="file" accept="image/png,image/jpeg">
+    <h2>Home page slides</h2>
+    <input id="slides" type="file" accept="image/*" multiple>
+    <div id="list"></div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+const files = () => db.storage.from("site");
+let s;
+
+async function save(changes) {
+  const { data, error } = await db.from("site_settings").update(changes).eq("id", 1).select().single();
+  if (error) throw error;
+  s = data;
+  applyTheme();
+  draw();
+  say("Saved.");
+}
+// Shrink large photos so the home page loads quickly
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / img.width);
+  const c = document.createElement("canvas");
+  c.width = img.width * k;
+  c.height = img.height * k;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(done => c.toBlob(done, "image/jpeg", 0.8));
+}
+async function upload(body, ext) {
+  const name = Date.now() + "-" + Math.floor(Math.random() * 10000) + "." + ext;
+  const { error } = await files().upload(name, body, { contentType: body.type });
+  if (error) throw error;
+  return files().getPublicUrl(name).data.publicUrl;
+}
+const run = async job => {
+  try { say("Please wait…"); await job(); }
+  catch (e) { say("Not saved: " + e.message); }
+};
+function draw() {
+  for (const k of ["primary_color", "accent_color", "font"]) $(k).value = s[k];
+  $("list").textContent = "";
+  s.slides.forEach(url => {
+    const box = document.createElement("div");
+    box.className = "slide";
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "Slide";
+    const del = document.createElement("button");
+    del.textContent = "Remove this slide";
+    del.onclick = () => confirm("Remove this picture?") && run(async () => {
+      await save({ slides: s.slides.filter(u => u !== url) });
+      await files().remove([url.split("/").pop()]);
+    });
+    box.append(img, del);
+    $("list").append(box);
+  });
+}
+$("save").onclick = () => run(() => save({ primary_color: $("primary_color").value, accent_color: $("accent_color").value, font: $("font").value }));
+$("logo").onchange = e => run(async () => {
+  const f = e.target.files[0];
+  if (f) await save({ logo_url: await upload(f, f.type === "image/png" ? "png" : "jpg") });
+});
+$("slides").onchange = e => run(async () => {
+  for (const f of e.target.files) await save({ slides: [...s.slides, await upload(await shrink(f), "jpg")] });
+  e.target.value = "";
+});
+(async () => {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user || await getRole(user.id) !== "admin") return location.href = "index.html";
+  const { data, error } = await db.from("site_settings").select("*").eq("id", 1).single();
+  if (error) return say(error.message);
+  s = data;
+  draw();
+  $("panel").hidden = false;
+  say("");
+})();
+</script>
+</body>
+</html>
