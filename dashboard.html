@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashboard</title>
 <link rel="stylesheet" href="style.css">
+<title>Dashboard</title>
 </head>
 <body>
 <header><h1 id="title">Loading…</h1></header>
 <main>
   <nav>
     <a href="members.html">Membership</a>
+    <a href="gallery.html">Photo gallery</a>
+    <a href="news.html">News and events</a>
     <a id="look" href="settings.html" hidden>Appearance settings</a>
     <button id="out">Sign out</button>
   </nav>
 </main>
+<style>[hidden]{display:none!important}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script>
