@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambassadors of Salvation Prayer Ministry</title>
+<link rel="stylesheet" href="style.css">
+<style>
+[hidden]{display:none!important}
+main{max-width:760px}
+article{background:#fff;border-top:4px solid var(--accent);border-radius:10px;padding:16px;margin:14px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+article img{display:block;max-width:100%;border-radius:8px}
+article button{width:auto;margin:8px 8px 0 0;padding:6px 14px}
+textarea{width:100%;padding:12px;margin-bottom:10px;font:inherit}
+</style>
+</head>
+<body>
+<header><h1 id="heading"></h1></header>
+<main>
+  <p id="msg"></p>
+  <div id="list"></div>
+  <form id="form" hidden>
+    <h2 id="mode">Add to this page</h2>
+    <input name="title" placeholder="Title, e.g. a leader's name or department" required>
+    <textarea name="body" rows="6" placeholder="Details"></textarea>
+    <label>Picture (optional) <input id="pic" type="file" accept="image/*"></label>
+    <button>Save</button>
+  </form>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const TITLES = { about: "About the Church", leadership: "Leadership", departments: "Departments", giving: "Online Giving", contact: "Contact Us", admin: "Administration Portal" };
+const asked = new URLSearchParams(location.search).get("p");
+const page = Object.hasOwn(TITLES, asked) ? asked : "about";
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+let admin = false, editing = null;
+function add(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+$("heading").textContent = TITLES[page];
+
+async function load() {
+  const { data, error } = await db.from("page_items").select("*").eq("page", page).order("id");
+  if (error) return say(error.message);
+  $("list").textContent = "";
+  if (!data.length) add("p", "Information coming soon.", $("list"));
+  data.forEach(x => {
+    const card = add("article", "", $("list"));
+    if (x.image_url) {
+      const img = add("img", "", card);
+      img.src = x.image_url;
+      img.alt = x.title;
+    }
+    add("h2", x.title, card);
+    add("div", x.body || "", card);
+    if (!admin) return;
+    add("button", "Edit", card).onclick = () => {
+      editing = x.id;
+      $("form").elements.title.value = x.title;
+      $("form").elements.body.value = x.body || "";
+      $("mode").textContent = "Edit " + x.title;
+      $("form").scrollIntoView();
+    };
+    add("button", "Remove", card).onclick = async () => {
+      if (!confirm("Remove " + x.title + "?")) return;
+      const r = await db.from("page_items").delete().eq("id", x.id);
+      if (r.error) return say(r.error.message);
+      load();
+    };
+  });
+}
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  say("Saving…");
+  const row = { ...Object.fromEntries(new FormData(e.target)), page };
+  const file = $("pic").files[0];
+  if (file) {
+    const path = Date.now() + "." + file.name.split(".").pop().toLowerCase();
+    const up = await db.storage.from("site").upload(path, file);
+    if (up.error) return say(up.error.message);
+    row.image_url = db.storage.from("site").getPublicUrl(path).data.publicUrl;
+  }
+  const r = editing ? await db.from("page_items").update(row).eq("id", editing) : await db.from("page_items").insert(row);
+  if (r.error) return say(r.error.message);
+  editing = null;
+  e.target.reset();
+  $("mode").textContent = "Add to this page";
+  say("Saved.");
+  load();
+};
+(async () => {
+  if (page === "admin") {
+    [["Admin login", "admin"], ["Secretary login", "secretary"], ["Accountant login", "accountant"]].forEach(([text, role]) => {
+      const a = add("a", text, add("p", "", $("list")));
+      a.href = "login.html?role=" + role;
+    });
+    return;
+  }
+  const user = (await db.auth.getUser()).data.user;
+  admin = !!user && await getRole(user.id) === "admin";
+  $("form").hidden = !admin;
+  load();
+})();
+</script>
+</body>
+</html>
