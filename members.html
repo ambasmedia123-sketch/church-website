@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Membership</title>
+<link rel="stylesheet" href="style.css">
+<style>
+select{width:100%;padding:12px;margin-bottom:10px;border:1px solid #ccc;border-radius:8px;font-size:16px}
+label{display:block;font-size:14px}
+.card{background:#fff;border-left:4px solid #e0a526;padding:12px;margin:10px 0}
+.card button{display:inline-block;width:auto;padding:6px 14px;margin:8px 8px 0 0}
+</style>
+</head>
+<body>
+<header><h1>Membership</h1></header>
+<main>
+  <p><a href="dashboard.html">Back to dashboard</a></p>
+  <p id="msg">Loading…</p>
+  <form id="form" hidden>
+    <h2 id="heading">Admit a member</h2>
+    <input name="full_name" placeholder="Full name" required>
+    <input name="phone" placeholder="Phone number">
+    <input name="email" type="email" placeholder="Email (needed for member login)">
+    <select name="gender"><option value="">Gender</option><option>Female</option><option>Male</option></select>
+    <label>Date of birth <input name="date_of_birth" type="date"></label>
+    <input name="residence" placeholder="Residence">
+    <input name="ministry" placeholder="Ministry or group">
+    <label>Date admitted <input name="date_admitted" type="date" required></label>
+    <button>Save</button>
+  </form>
+  <input id="find" type="search" placeholder="Search by name or phone" hidden>
+  <p id="count"></p>
+  <div id="list"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const form = $("form");
+let all = [], staff = false, editing = null;
+const today = () => new Date().toISOString().slice(0, 10);
+
+function add(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+function reset() {
+  form.reset();
+  form.elements.date_admitted.value = today();
+  editing = null;
+  $("heading").textContent = "Admit a member";
+}
+function draw() {
+  const q = $("find").value.trim().toLowerCase();
+  const found = all.filter(m => (m.full_name + " " + (m.phone || "")).toLowerCase().includes(q));
+  $("count").textContent = staff ? found.length + " of " + all.length + " members" : "";
+  $("list").textContent = "";
+  if (!found.length) add("p", staff ? "No member found." : "No membership record is linked to your email. Please see the secretary.", $("list"));
+  found.forEach(m => {
+    const card = add("div", "", $("list"));
+    card.className = "card";
+    add("strong", m.full_name, card);
+    [["Phone", m.phone], ["Gender", m.gender], ["Born", m.date_of_birth], ["Residence", m.residence], ["Group", m.ministry], ["Admitted", m.date_admitted]]
+      .forEach(([k, v]) => v && add("div", k + ": " + v, card));
+    if (!staff) return;
+    add("button", "Edit", card).onclick = () => {
+      editing = m.id;
+      for (const f of form.elements) if (f.name) f.value = m[f.name] || "";
+      $("heading").textContent = "Edit member";
+      form.scrollIntoView();
+    };
+    add("button", "Remove", card).onclick = async () => {
+      if (!confirm("Remove " + m.full_name + "?")) return;
+      const { error } = await db.from("members").delete().eq("id", m.id);
+      if (error) return $("msg").textContent = error.message;
+      load();
+    };
+  });
+}
+async function load() {
+  const { data, error } = await db.from("members").select("*").order("full_name");
+  if (error) return $("msg").textContent = error.message;
+  all = data;
+  $("msg").textContent = "";
+  draw();
+}
+form.onsubmit = async e => {
+  e.preventDefault();
+  const row = Object.fromEntries(new FormData(form));
+  for (const k in row) row[k] = row[k].trim() || null;
+  const { error } = editing
+    ? await db.from("members").update(row).eq("id", editing)
+    : await db.from("members").insert(row);
+  if (error) return $("msg").textContent = error.message;
+  reset();
+  await load();
+  $("msg").textContent = "Saved.";
+};
+$("find").oninput = draw;
+
+(async () => {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return location.href = "index.html";
+  const role = await getRole(user.id);
+  staff = role === "admin" || role === "secretary";
+  // Members (and the accountant) only ever see their own record
+  form.hidden = $("find").hidden = !staff;
+  reset();
+  load();
+})();
+</script>
+</body>
+</html>

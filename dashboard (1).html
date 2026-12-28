@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1 id="title">Loading…</h1></header>
+<main>
+  <p id="info"></p>
+  <nav><a href="members.html">Membership</a></nav>
+  <p></p>
+  <button id="out">Sign out</button>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const text = {
+  admin: "Admit members and check membership.",
+  member: "Check your membership.",
+  accountant: "Next: record tithes, offerings and expenses.",
+  secretary: "Manage the member register."
+};
+(async () => {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return location.href = "index.html";
+  const role = await getRole(user.id);
+  document.getElementById("title").textContent = role ? role[0].toUpperCase() + role.slice(1) + " dashboard" : "No role found";
+  document.getElementById("info").textContent = text[role] || "Ask the admin to set up your account.";
+})();
+document.getElementById("out").onclick = async () => {
+  await db.auth.signOut();
+  location.href = "index.html";
+};
+</script>
+</body>
+</html>
