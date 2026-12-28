@@ -3,15 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
 <title>Ambassadors of Salvation Prayer Ministry</title>
 <link rel="icon" href="logo.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<style>
+.top nav{display:flex;margin-left:auto;gap:14px}
+.top nav a{background:none;color:#fff;padding:4px}
+dialog{border:0;border-top:6px solid var(--accent);border-radius:12px;max-width:360px;width:90%;padding:22px;white-space:pre-wrap}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+</style>
 </head>
 <body class="home">
 <div class="top">
   <img class="logo" src="logo.png" alt="Church logo">
   <strong>Ambassadors of Salvation<br>Prayer Ministry</strong>
+  <nav><a href="news.html">News</a><a href="gallery.html">Photos</a></nav>
 </div>
 <section class="hero">
   <h1>God Will Build His Temple</h1>
@@ -29,7 +35,26 @@
   <article><h2>Contact us</h2><p>Add a phone number or email here.</p></article>
 </section>
 <footer>© Ambassadors of Salvation Prayer Ministry</footer>
+<dialog id="pop">
+  <small>Upcoming event</small>
+  <h2 id="title"></h2>
+  <strong id="date"></strong>
+  <p id="body"></p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script>
+(async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const { data } = await db.from("posts").select("*").eq("kind", "event").gte("event_date", today).order("event_date").limit(1);
+  const ev = data && data[0];
+  if (!ev) return;
+  document.getElementById("title").textContent = ev.title;
+  document.getElementById("date").textContent = new Date(ev.event_date).toDateString();
+  document.getElementById("body").textContent = ev.body || "";
+  document.getElementById("pop").showModal();
+})();
+</script>
 </body>
 </html>
