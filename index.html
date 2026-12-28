@@ -10,6 +10,7 @@
 .top nav{display:flex;margin-left:auto;gap:14px}
 .top nav a{background:none;color:#fff;padding:4px}
 dialog{border:0;border-top:6px solid var(--accent);border-radius:12px;max-width:360px;width:90%;padding:22px;white-space:pre-wrap}
+dialog img{max-width:100%;border-radius:8px}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 </style>
 </head>
@@ -40,6 +41,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <h2 id="title"></h2>
   <strong id="date"></strong>
   <p id="body"></p>
+  <img id="flyer" alt="Event flyer" hidden>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -53,6 +55,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   document.getElementById("title").textContent = ev.title;
   document.getElementById("date").textContent = new Date(ev.event_date).toDateString();
   document.getElementById("body").textContent = ev.body || "";
+  if (ev.image_path) {
+    const img = document.getElementById("flyer");
+    img.src = db.storage.from("flyers").getPublicUrl(ev.image_path).data.publicUrl;
+    img.hidden = false;
+  }
   document.getElementById("pop").showModal();
 })();
 </script>
