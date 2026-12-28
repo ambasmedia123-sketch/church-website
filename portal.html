@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Member portal</title>
+<style>
+header{display:none}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--primary);color:#fff}
+.bar img{width:44px;height:44px;border-radius:50%;object-fit:cover}
+.bar strong{flex:1;font-size:14px}
+.wrap{display:flex;flex-wrap:wrap}
+#menu{flex:1 1 200px;max-width:100%;display:flex;flex-wrap:wrap;gap:4px;align-content:start;padding:10px}
+#menu a{flex:1 1 150px;background:#fff;text-align:left;border:1px solid #dde}
+#menu a.on{background:var(--accent)}
+main{flex:4 1 320px;max-width:760px;margin:0;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.box{background:#fff;border-radius:10px;border-top:4px solid var(--accent);padding:12px;margin-bottom:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.box button{width:auto;margin-top:8px}
+textarea{width:100%;padding:12px;margin-bottom:10px;font:inherit}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="bar"><img class="logo" src="logo.png" alt="Logo"><strong>Ambassadors of Salvation<br>Member Portal</strong><img id="avatar" src="logo.png" alt="My photo"></div>
+<div class="wrap">
+<nav id="menu"></nav>
+<main>
+  <p id="msg">Loading…</p>
+  <section id="home"><h2 id="hello"></h2><p>Stay connected with everything happening in your church.</p><div class="grid" id="cards"></div><h2>Upcoming events</h2><div id="next"></div><h2>Latest announcements</h2><div id="latest"></div></section>
+  <section id="profile"><h2>My Profile</h2><div class="box" id="info"></div>
+    <form class="box" id="edit"><strong>Edit my details</strong>
+      <input name="phone" placeholder="Phone number"><input name="residence" placeholder="Residential address">
+      <select name="marital"><option value="">Marital status</option><option>Single</option><option>Married</option><option>Widowed</option><option>Divorced</option></select>
+      <input name="occupation" placeholder="Occupation"><label>Profile picture <input name="photo" type="file" accept="image/*"></label>
+      <button>Save</button></form>
+    <p>To correct your name, date of birth or email, see the secretary.</p></section>
+  <section id="membership"><h2>My Membership</h2><div class="box" id="card"></div></section>
+  <section id="ministries"><h2>My Ministries</h2><div id="groups"></div></section>
+  <section id="events"><h2>Events</h2><div id="upcoming"></div><h2>Previous events</h2><div id="past"></div><h2>Announcements</h2><div id="news"></div></section>
+  <section id="prayer"><h2>Prayer Requests</h2>
+    <form class="box" id="pray"><select name="type"><option>Prayer request</option><option>Pastoral support</option><option>Counselling</option><option>Message to leadership</option></select>
+      <textarea name="message" rows="4" maxlength="2000" placeholder="Write here. Only you and the church admin can read it." required></textarea><button>Send</button></form>
+    <div id="mine"></div></section>
+  <section id="settings"><h2>Settings</h2><div class="box"><input id="pass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password"><button id="change">Change password</button></div><button id="out">Log out</button></section>
+</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+function add(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  parent.append(e);
+  return e;
+}
+const pages = { home: "🏠 Dashboard", profile: "👤 My Profile", membership: "📋 My Membership", ministries: "⛪ My Ministries", events: "📅 Events & News", prayer: "🙏 Prayer Requests", settings: "⚙️ Settings" };
+let user, me;
+
+function go() {
+  const page = pages[location.hash.slice(1)] ? location.hash.slice(1) : "home";
+  for (const id in pages) $(id).hidden = id !== page;
+  document.querySelectorAll("#menu a").forEach(a => a.classList.toggle("on", a.hash === "#" + page));
+}
+for (const id in pages) add("a", pages[id], $("menu")).href = "#" + id;
+onhashchange = go;
+go();
+
+const rows = (parent, list) => { parent.textContent = ""; list.forEach(([k, v]) => add("div", k + ": " + (v || "Not recorded"), parent)); };
+const boxes = (id, list, fill) => {
+  $(id).textContent = "";
+  if (!list.length) add("p", "Nothing yet.", $(id));
+  list.forEach(x => fill(add("div", "", $(id), "box"), x));
+};
+
+async function load() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [m, posts, signs, prayers] = await Promise.all([
+    db.from("members").select("*").ilike("email", user.email.replace(/[_%]/g, "\\$&")).limit(1),
+    db.from("posts").select("*").order("created_at", { ascending: false }),
+    db.from("event_signups").select("post_id").eq("user_id", user.id),
+    db.from("prayer_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false })
+  ]);
+  const bad = [m, posts, signs, prayers].find(r => r.error);
+  if (bad) return say(bad.error.message);
+  me = m.data[0];
+  say(me ? "" : "Your membership record is not linked yet. Please see the secretary.");
+  const g = me ? await db.from("member_ministries").select("*").eq("member_id", me.id) : { data: [] };
+  const groups = g.data || [];
+  const no = me ? "AS-" + me.date_admitted.slice(0, 4) + "-" + String(me.id).padStart(3, "0") : "";
+  const name = me ? me.full_name : user.email;
+  const h = new Date().getHours();
+  $("hello").textContent = "Good " + (h < 12 ? "morning" : h < 17 ? "afternoon" : "evening") + ", " + name.split(" ")[0] + "!";
+
+  const events = posts.data.filter(p => p.kind === "event");
+  const coming = events.filter(p => p.event_date >= today).sort((a, b) => a.event_date.localeCompare(b.event_date));
+  const news = posts.data.filter(p => p.kind === "news");
+  $("cards").textContent = "";
+  [["Membership ID", no], ["Status", me?.status], ["Ministry", groups[0]?.name], ["Upcoming events", String(coming.length)]]
+    .forEach(([k, v]) => { const c = add("div", k, $("cards"), "box"); add("h2", v || "—", c); });
+
+  const show = (c, p) => { add("strong", p.title, c); add("div", [p.event_date, p.venue].filter(Boolean).join(" · "), c); add("div", p.body || "", c); };
+  const joined = new Set(signs.data.map(s => s.post_id));
+  boxes("next", coming.slice(0, 3), show);
+  boxes("latest", news.slice(0, 3), show);
+  boxes("past", events.filter(p => p.event_date < today), show);
+  boxes("news", news, show);
+  boxes("upcoming", coming, (c, p) => {
+    show(c, p);
+    const on = joined.has(p.id);
+    add("button", on ? "Registered ✓ (tap to cancel)" : "Register", c).onclick = async () => {
+      const r = on ? await db.from("event_signups").delete().eq("post_id", p.id).eq("user_id", user.id) : await db.from("event_signups").insert({ post_id: p.id });
+      if (r.error) return say(r.error.message);
+      load();
+    };
+  });
+  boxes("groups", groups, (c, x) => { add("strong", x.name, c); add("div", "My role: " + (x.role || "Member"), c); if (x.leader) add("div", "Leader: " + x.leader, c); });
+  boxes("mine", prayers.data, (c, x) => { add("strong", x.type, c); add("div", x.message, c); add("div", x.reply ? "Reply: " + x.reply : "Sent, awaiting reply", c); });
+
+  $("edit").hidden = !me;
+  if (!me) return;
+  rows($("info"), [["Full name", me.full_name], ["Membership ID", no], ["Date of birth", me.date_of_birth], ["Gender", me.gender], ["Phone", me.phone], ["Email", me.email], ["Address", me.residence], ["Marital status", me.marital_status], ["Occupation", me.occupation], ["Date joined", me.date_admitted]]);
+  rows($("card"), [["Membership ID", no], ["Status", me.status], ["Date of admission", me.date_admitted], ["Baptised", me.baptised], ["Confirmed", me.confirmed], ["Congregation", me.congregation], ["Ministry", groups.map(x => x.name).join(", ")]]);
+  const f = $("edit").elements;
+  f.phone.value = me.phone || ""; f.residence.value = me.residence || ""; f.marital.value = me.marital_status || ""; f.occupation.value = me.occupation || "";
+  if (me.photo_path) {
+    const r = await db.storage.from("avatars").createSignedUrl(me.photo_path, 3600);
+    if (r.data) $("avatar").src = r.data.signedUrl;
+  }
+}
+async function shrink(file) {
+  const img = await createImageBitmap(file), k = Math.min(1, 500 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = img.width * k; c.height = img.height * k;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(done => c.toBlob(done, "image/jpeg", 0.8));
+}
+$("edit").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target.elements;
+  let photo = null;
+  if (f.photo.files[0]) {
+    photo = user.id + "/photo.jpg";
+    const up = await db.storage.from("avatars").upload(photo, await shrink(f.photo.files[0]), { upsert: true, contentType: "image/jpeg" });
+    if (up.error) return say(up.error.message);
+  }
+  const r = await db.rpc("update_my_details", { p_phone: f.phone.value, p_residence: f.residence.value, p_marital: f.marital.value, p_occupation: f.occupation.value, p_photo: photo });
+  if (r.error) return say(r.error.message);
+  f.photo.value = "";
+  await load();
+  say("Saved.");
+};
+$("pray").onsubmit = async e => {
+  e.preventDefault();
+  const r = await db.from("prayer_requests").insert(Object.fromEntries(new FormData(e.target)));
+  if (r.error) return say(r.error.message);
+  e.target.reset();
+  await load();
+  say("Your request has been sent.");
+};
+$("change").onclick = async () => {
+  if ($("pass").value.length < 8) return say("Use at least 8 characters.");
+  const { error } = await db.auth.updateUser({ password: $("pass").value });
+  say(error ? error.message : "Password changed.");
+  if (!error) $("pass").value = "";
+};
+$("out").onclick = async () => { await db.auth.signOut(); location.href = "index.html"; };
+(async () => {
+  user = (await db.auth.getUser()).data.user;
+  if (!user) return location.href = "login.html?role=member";
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Member care</title>
+<style>[hidden]{display:none!important}.box{background:#fff;padding:12px;margin:10px 0;border-left:4px solid var(--accent);white-space:pre-wrap}textarea{width:100%;padding:10px}</style>
+</head>
+<body>
+<header><h1>Member care</h1></header>
+<main>
+  <p><a href="dashboard.html">Back to dashboard</a></p>
+  <p id="msg"></p>
+  <h2>Member details</h2>
+  <select id="who"></select>
+  <form id="details">
+    <label>Status <select name="status"><option>Active</option><option>Inactive</option><option>Transferred</option></select></label>
+    <label>Baptised <select name="baptised"><option value="">Not recorded</option><option>Yes</option><option>No</option></select></label>
+    <label>Confirmed <select name="confirmed"><option value="">Not recorded</option><option>Yes</option><option>No</option></select></label>
+    <input name="congregation" placeholder="Congregation / Assembly">
+    <button>Save details</button>
+  </form>
+  <h2>Ministries</h2>
+  <div id="groups"></div>
+  <form id="group"><input name="name" placeholder="Ministry, e.g. Choir" required><input name="role" placeholder="Role, e.g. Member"><input name="leader" placeholder="Ministry leader"><button>Add ministry</button></form>
+  <section id="requests" hidden><h2>Prayer requests</h2><div id="list"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+function add(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  parent.append(e);
+  return e;
+}
+let members = [];
+const current = () => members.find(m => String(m.id) === $("who").value);
+
+async function show() {
+  const m = current();
+  if (!m) return;
+  for (const f of $("details").elements) if (f.name) f.value = m[f.name] || "";
+  const { data, error } = await db.from("member_ministries").select("*").eq("member_id", m.id);
+  if (error) return say(error.message);
+  $("groups").textContent = "";
+  data.forEach(x => {
+    const c = add("div", [x.name, x.role, x.leader].filter(Boolean).join(" · "), $("groups"), "box");
+    add("button", "Remove", c).onclick = async () => { await db.from("member_ministries").delete().eq("id", x.id); show(); };
+  });
+}
+async function requests() {
+  const { data, error } = await db.from("prayer_requests").select("*").order("created_at", { ascending: false });
+  if (error) return say(error.message);
+  $("list").textContent = "";
+  data.forEach(x => {
+    const c = add("div", x.type + " from " + x.email + "\n" + x.message, $("list"), "box");
+    const t = add("textarea", "", c);
+    t.value = x.reply || "";
+    add("button", "Send reply", c).onclick = async () => {
+      const r = await db.from("prayer_requests").update({ reply: t.value.trim() || null }).eq("id", x.id);
+      say(r.error ? r.error.message : "Reply saved.");
+    };
+  });
+}
+$("who").onchange = show;
+$("details").onsubmit = async e => {
+  e.preventDefault();
+  const row = Object.fromEntries(new FormData(e.target));
+  const { error } = await db.from("members").update(row).eq("id", current().id);
+  if (!error) Object.assign(current(), row);
+  say(error ? error.message : "Saved.");
+};
+$("group").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.from("member_ministries").insert({ ...Object.fromEntries(new FormData(e.target)), member_id: current().id });
+  if (error) return say(error.message);
+  e.target.reset();
+  show();
+};
+(async () => {
+  const user = (await db.auth.getUser()).data.user;
+  const role = user && await getRole(user.id);
+  if (role !== "admin" && role !== "secretary") return location.href = "index.html";
+  const { data, error } = await db.from("members").select("*").order("full_name");
+  if (error) return say(error.message);
+  members = data;
+  data.forEach(m => add("option", m.full_name, $("who")).value = m.id);
+  show();
+  if (role === "admin") { $("requests").hidden = false; requests(); }
+})();
+</script>
+</body>
+</html>
