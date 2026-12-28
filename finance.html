@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance portal</title>
+<link rel="stylesheet" href="style.css">
+<style>
+header{display:none}
+main{max-width:960px}
+#menu{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#menu button{width:auto}
+#menu button:not(.on){background:#fff}
+.box{background:#fff;border-radius:10px;border-top:4px solid var(--accent);padding:12px;margin-bottom:12px;overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px;border-bottom:1px solid #dde;text-align:left}
+td button{width:auto;padding:4px 8px;margin:2px}
+[hidden]{display:none!important}
+@media print{body>*:not(main),main>*:not(#view),.noprint{display:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Finance Portal</h1>
+  <p class="noprint"><a href="portal.html">My member portal</a> · <a href="dashboard.html" id="back" hidden>Admin dashboard</a></p>
+  <nav id="menu"></nav>
+  <p id="msg">Loading…</p>
+  <div id="view"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+const ACCOUNTS = ["Cash", "MoMo", "Bank"];
+const today = new Date().toISOString().slice(0, 10), year = today.slice(0, 4);
+let txns = [], cats = [], budgets = [], admin = false, page = "Dashboard";
+
+function add(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  parent.append(e);
+  return e;
+}
+const money = n => "GH₵ " + n.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sum = list => list.reduce((t, x) => t + Math.round(x.amount * 100), 0) / 100;
+const approved = () => txns.filter(t => t.status === "Approved");
+const of = (list, kind) => list.filter(t => t.kind === kind);
+const balance = (a, list = approved()) =>
+  sum(list.filter(t => (t.kind === "income" && t.account === a) || (t.kind === "transfer" && t.to_account === a))) -
+  sum(list.filter(t => t.kind !== "income" && t.account === a));
+const group = (list, key) => [...new Set(list.map(t => t[key] || "General"))].map(k => [k, sum(list.filter(t => (t[key] || "General") === k))]);
+
+function box(title) {
+  const b = add("div", "", $("view"), "box");
+  add("h2", title, b);
+  return b;
+}
+function table(parent, head, rows) {
+  const t = add("table", "", parent);
+  const h = add("tr", "", t);
+  head.forEach(x => add("th", x, h));
+  rows.forEach(r => {
+    const tr = add("tr", "", t);
+    r.forEach(c => typeof c === "function" ? c(add("td", "", tr, "noprint")) : add("td", c, tr));
+  });
+  if (!rows.length) add("p", "Nothing recorded yet.", parent);
+}
+function form(parent, fields, label, save) {
+  const f = add("form", "", parent, "noprint");
+  fields.forEach(([name, text, type, options]) => {
+    const wrap = add("label", text, f);
+    const e = add(options ? "select" : "input", "", wrap);
+    e.name = name;
+    if (options) options.forEach(o => add("option", o, e));
+    else e.type = type || "text";
+    if (type === "number") { e.step = "0.01"; e.min = "0.01"; }
+    if (type === "date") e.value = today;
+    if (!["party", "department", "description", "receipt"].includes(name)) e.required = true;
+  });
+  const button = add("button", label, f);
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    button.disabled = true;
+    try { await save(Object.fromEntries(new FormData(f)), f); await load(); say("Saved."); }
+    catch (e) { say("Not saved: " + e.message); button.disabled = false; }
+  };
+}
+const check = r => { if (r.error) throw r.error; return r; };
+
+function receipt(t) {
+  $("view").textContent = "";
+  const b = box("Official Receipt R-" + String(t.id).padStart(5, "0"));
+  add("h3", "Ambassadors of Salvation Prayer Ministry", b);
+  table(b, ["Item", "Details"], [["Date", t.date], ["Received from", t.party || "Anonymous"], ["For", t.category], ["Amount", money(+t.amount)], ["Paid by", t.account], ["Recorded by", t.recorded_by]]);
+  add("button", "Print or save as PDF", b, "noprint").onclick = () => print();
+}
+function records(parent, list, actions = true) {
+  table(parent, ["ID", "Date", "Type", "Category", "Amount", "Method", "From / to", "Recorded by", "Status", ""], list.map(t => [
+    "T" + t.id, t.date, t.kind, t.category, money(+t.amount), t.kind === "transfer" ? t.account + " → " + t.to_account : t.account,
+    t.party || "", t.recorded_by, t.status,
+    cell => {
+      if (!actions) return;
+      if (t.kind === "income" && t.status === "Approved") add("button", "Receipt", cell).onclick = () => receipt(t);
+      if (t.receipt_path) add("button", "File", cell).onclick = async () => {
+        const r = await db.storage.from("receipts").createSignedUrl(t.receipt_path, 60);
+        if (r.error) return say(r.error.message);
+        location.href = r.data.signedUrl;
+      };
+      if (admin && t.status === "Pending") ["Approved", "Rejected"].forEach(status => add("button", status === "Approved" ? "Approve" : "Reject", cell).onclick = async () => {
+        if (!confirm(status + " T" + t.id + "?")) return;
+        const r = await db.from("txns").update({ status }).eq("id", t.id);
+        if (r.error) return say(r.error.message);
+        load();
+      });
+    }]));
+}
+function entry(kind) {
+  const names = cats.filter(c => c.kind === kind).map(c => c.name);
+  form(box("Record " + (kind === "income" ? "income" : "expenditure")), [
+    ["category", "Category", "", names], ["amount", "Amount (GH₵)", "number"], ["account", "Payment method", "", ACCOUNTS], ["date", "Date", "date"],
+    ["party", kind === "income" ? "Received from" : "Recipient or supplier"], ["department", "Ministry / department"], ["description", "Description"],
+    ...(kind === "expense" ? [["receipt", "Supporting receipt", "file"]] : [])
+  ], "Submit for approval", async (row, f) => {
+    delete row.receipt;
+    const file = f.elements.receipt?.files[0];
+    if (file) {
+      row.receipt_path = Date.now() + "." + file.name.split(".").pop().toLowerCase();
+      check(await db.storage.from("receipts").upload(row.receipt_path, file));
+    }
+    check(await db.from("txns").insert({ ...row, kind }));
+  });
+  records(box("History"), of(txns, kind));
+}
+
+function report(type, from, to, out) {
+  const inRange = approved().filter(t => t.date >= from && t.date <= to);
+  const inc = of(inRange, "income"), exp = of(inRange, "expense");
+  let head = ["Item", "Amount"], rows;
+  const lines = (title, list, key) => group(list, key).map(([k, v]) => [title + ": " + k, money(v)]);
+  if (type === "Income statement") rows = [...lines("Income", inc, "category"), ["Total income", money(sum(inc))], ...lines("Expense", exp, "category"), ["Total expenditure", money(sum(exp))], ["Surplus / deficit", money(sum(inc) - sum(exp))]];
+  else if (type === "Cash flow") {
+    const before = approved().filter(t => t.date < from);
+    const open = ACCOUNTS.reduce((s, a) => s + balance(a, before), 0);
+    rows = [["Opening balance", money(open)], ["Money in", money(sum(inc))], ["Money out", money(sum(exp))], ["Closing balance", money(open + sum(inc) - sum(exp))]];
+  } else if (type === "Ministry / department") {
+    head = ["Department", "Income", "Expenditure"];
+    rows = [...new Set(inRange.filter(t => t.kind !== "transfer").map(t => t.department || "General"))]
+      .map(d => [d, ...[inc, exp].map(l => money(sum(l.filter(t => (t.department || "General") === d))))]);
+  } else {
+    const list = type === "Income report" ? inc : exp;
+    head = ["Date", "Category", "From / to", "Amount"];
+    rows = [...list.map(t => [t.date, t.category, t.party || "", money(+t.amount)]), ["", "", "Total", money(sum(list))]];
+  }
+  out.textContent = "";
+  add("h3", "Ambassadors of Salvation Prayer Ministry", out);
+  add("p", type + ", " + from + " to " + to + " (approved transactions)", out);
+  table(out, head, rows);
+  add("button", "Print or save as PDF", out, "noprint").onclick = () => print();
+  add("button", "Download for Excel (CSV)", out, "noprint").onclick = () => {
+    const safe = v => '"' + String(v).replace(/^[=+\-@]/, "'$&").replaceAll('"', '""') + '"';
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + [head, ...rows].map(r => r.map(safe).join(",")).join("\n")], { type: "text/csv" }));
+    a.download = type.replace(/\W+/g, "-") + "-" + from + ".csv";
+    a.click();
+  };
+}
+
+const PAGES = {
+  Dashboard() {
+    const all = approved();
+    const cards = add("div", "", $("view"), "cards");
+    [["Total income", money(sum(of(all, "income")))], ["Total expenditure", money(sum(of(all, "expense")))],
+     ["Current balance", money(ACCOUNTS.reduce((s, a) => s + balance(a), 0))], ["Pending approval", String(txns.filter(t => t.status === "Pending").length)]]
+      .forEach(([k, v]) => add("h2", v, add("div", k, cards, "box")));
+    const months = [...new Set(all.filter(t => t.date.startsWith(year)).map(t => t.date.slice(0, 7)))].sort();
+    table(box("Monthly income and expenditure"), ["Month", "Income", "Expenditure"], months.map(m => [m, ...["income", "expense"].map(k => money(sum(of(all, k).filter(t => t.date.startsWith(m)))))]));
+    table(box("Income breakdown"), ["Category", "Amount"], group(of(all, "income"), "category").map(([k, v]) => [k, money(v)]));
+    records(box("Recent transactions"), txns.slice(0, 10));
+  },
+  Income: () => entry("income"),
+  Expenditure: () => entry("expense"),
+  Accounts() {
+    table(box("Balances"), ["Account", "Balance"], ACCOUNTS.map(a => [a, money(balance(a))]));
+    form(box("Deposit, withdrawal or transfer"), [["account", "From", "", ACCOUNTS], ["to_account", "To", "", ["Bank", "MoMo", "Cash"]], ["amount", "Amount (GH₵)", "number"], ["date", "Date", "date"], ["description", "Description"]], "Submit for approval", async row => {
+      if (row.account === row.to_account) throw new Error("Choose two different accounts.");
+      check(await db.from("txns").insert({ ...row, kind: "transfer", category: "Transfer" }));
+    });
+    records(box("Transfers"), of(txns, "transfer"));
+  },
+  Budgets() {
+    form(box("Set a budget"), [["year", "Year", "number"], ["name", "Expense category, or department / programme / project name"], ["amount", "Approved amount (GH₵)", "number"]], "Save budget", async row => check(await db.from("budgets").upsert(row)));
+    table(box("Budget against actual"), ["Year", "Budget", "Approved", "Spent", "Remaining"], budgets.map(b => {
+      const spent = sum(of(approved(), "expense").filter(t => t.date.startsWith(String(b.year)) && (t.category === b.name || t.department === b.name)));
+      return [b.year, b.name, money(+b.amount), money(spent), money(b.amount - spent)];
+    }));
+  },
+  Reports() {
+    const b = box("Financial reports");
+    const f = add("div", "", b, "noprint");
+    const pick = (list) => { const s = add("select", "", f); list.forEach(o => add("option", o, s)); return s; };
+    const type = pick(["Income statement", "Income report", "Expenditure report", "Cash flow", "Ministry / department"]);
+    const period = pick(["This month", "Today", "This week", "This quarter", "This year"]);
+    const from = add("input", "", f), to = add("input", "", f);
+    from.type = to.type = "date";
+    to.value = today;
+    const preset = () => {
+      const d = new Date(today), m = d.getUTCMonth();
+      if (period.value === "This week") d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+      if (period.value === "This month") d.setUTCDate(1);
+      if (period.value === "This quarter") d.setUTCMonth(m - m % 3, 1);
+      if (period.value === "This year") d.setUTCMonth(0, 1);
+      from.value = d.toISOString().slice(0, 10);
+      to.value = today;
+    };
+    period.onchange = preset;
+    preset();
+    const button = add("button", "Generate", f);
+    const out = add("div", "", b);
+    button.onclick = () => report(type.value, from.value, to.value, out);
+  },
+  Records: () => records(box("All financial records"), txns),
+  Settings() {
+    const b = box("Categories");
+    form(b, [["kind", "Type", "", ["income", "expense"]], ["name", "New category name"]], "Add category", async row => check(await db.from("categories").insert(row)));
+    table(b, ["Type", "Category", ""], cats.map(c => [c.kind, c.name, cell => add("button", "Remove", cell).onclick = async () => {
+      if (!confirm("Remove " + c.name + "?")) return;
+      await db.from("categories").delete().eq("kind", c.kind).eq("name", c.name);
+      load();
+    }]));
+    add("p", "To change your password, open My member portal, then Settings.", b);
+  }
+};
+function draw() {
+  $("view").textContent = "";
+  document.querySelectorAll("#menu button").forEach(x => x.classList.toggle("on", x.textContent === page));
+  PAGES[page]();
+}
+async function load() {
+  const all = [];
+  for (let i = 0; ; i += 1000) {
+    const r = await db.from("txns").select("*").order("date", { ascending: false }).order("id", { ascending: false }).range(i, i + 999);
+    if (r.error) return say(r.error.message);
+    all.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  const [c, b] = await Promise.all([db.from("categories").select("*").order("name"), db.from("budgets").select("*").order("year", { ascending: false })]);
+  if (c.error || b.error) return say((c.error || b.error).message);
+  txns = all; cats = c.data; budgets = b.data;
+  say("");
+  draw();
+}
+(async () => {
+  const user = (await db.auth.getUser()).data.user;
+  const role = user && await getRole(user.id);
+  if (role !== "admin" && role !== "accountant") return location.href = "login.html?role=accountant";
+  admin = role === "admin";
+  $("back").hidden = !admin;
+  Object.keys(PAGES).forEach(name => add("button", name, $("menu")).onclick = () => { page = name; say(""); draw(); });
+  add("button", "Log out", $("menu")).onclick = async () => { await db.auth.signOut(); location.href = "index.html"; };
+  load();
+})();
+</script>
+</body>
+</html>
