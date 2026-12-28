@@ -10,6 +10,7 @@
 main{max-width:700px}
 textarea{width:100%;padding:12px;margin-bottom:10px;border-radius:8px;font:inherit}
 article{background:#fff;border-left:4px solid var(--accent);padding:14px;margin:12px 0;white-space:pre-wrap}
+article img{display:block;max-width:100%;border-radius:8px;margin-top:8px}
 article button{width:auto;margin-top:8px;padding:6px 14px}
 </style>
 </head>
@@ -22,6 +23,7 @@ article button{width:auto;margin-top:8px;padding:6px 14px}
     <input name="title" placeholder="Title" required>
     <textarea name="body" rows="4" placeholder="Details"></textarea>
     <input name="event_date" type="date" aria-label="Event date (events only)">
+    <label>Flyer (optional) <input id="flyer" type="file" accept="image/*"></label>
     <button>Publish</button>
   </form>
   <p id="msg"></p>
@@ -44,6 +46,7 @@ async function isStaff() {
   return !!user && ["admin", "secretary"].includes(await getRole(user.id));
 }
 let staff = false;
+const flyerUrl = path => db.storage.from("flyers").getPublicUrl(path).data.publicUrl;
 const today = new Date().toISOString().slice(0, 10);
 
 async function load() {
@@ -59,10 +62,19 @@ async function load() {
       add("strong", p.title, card);
       add("div", p.event_date || new Date(p.created_at).toDateString(), card);
       add("div", p.body || "", card);
+      if (p.image_path) {
+        const link = add("a", "", card);
+        link.href = flyerUrl(p.image_path);
+        link.target = "_blank";
+        const img = add("img", "", link);
+        img.src = link.href;
+        img.alt = "Flyer for " + p.title;
+      }
       if (staff) add("button", "Remove", card).onclick = async () => {
         if (!confirm("Remove this post?")) return;
         const r = await db.from("posts").delete().eq("id", p.id);
         if (r.error) return say(r.error.message);
+        if (p.image_path) await db.storage.from("flyers").remove([p.image_path]);
         load();
       };
     });
@@ -73,6 +85,14 @@ $("form").onsubmit = async e => {
   const row = Object.fromEntries(new FormData(e.target));
   if (row.kind === "event" && !row.event_date) return say("Choose the event date.");
   if (row.kind === "news" || !row.event_date) row.event_date = null;
+  const file = $("flyer").files[0];
+  if (file) {
+    say("Uploading flyer…");
+    const path = Date.now() + "." + file.name.split(".").pop().toLowerCase();
+    const up = await db.storage.from("flyers").upload(path, file);
+    if (up.error) return say(up.error.message);
+    row.image_path = path;
+  }
   const { error } = await db.from("posts").insert(row);
   if (error) return say(error.message);
   e.target.reset();
