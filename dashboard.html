@@ -11,6 +11,7 @@
 <main>
   <nav>
     <a href="portal.html">My member portal</a>
+    <a id="fin" href="finance.html" hidden>Finance portal</a>
     <a href="members.html">Membership</a>
     <a id="care" href="care.html" hidden>Member care</a>
     <a href="gallery.html">Photo gallery</a>
@@ -34,6 +35,8 @@
   const role = await getRole(user.id);
   document.getElementById("title").textContent = role ? role[0].toUpperCase() + role.slice(1) + " dashboard" : "No role found";
   if (role === "member") return location.replace("portal.html");
+  if (role === "accountant") return location.replace("finance.html");
+  if (role === "admin") document.getElementById("fin").hidden = false;
   if (role === "admin" || role === "secretary") document.getElementById("care").hidden = false;
   if (role === "admin") document.getElementById("look").hidden = document.getElementById("people").hidden = false;
 })();
