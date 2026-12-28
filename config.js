@@ -34,3 +34,31 @@ async function applyTheme() {
   }
 }
 applyTheme();
+
+// Public navigation menu
+(function () {
+  if (!/(^\/$|\/(index|page|news|login)(\.html)?$)/.test(location.pathname)) return;
+  const links = [["Home", "index.html"], ["About the Church", "page.html?p=about"], ["Leadership", "page.html?p=leadership"],
+    ["Departments", "page.html?p=departments"], ["Programmes & Events", "news.html#events"], ["News & Announcements", "news.html#news"],
+    ["Gallery", "gallery.html"], ["Online Giving", "page.html?p=giving"], ["Contact Us", "page.html?p=contact"],
+    ["Member Portal", "login.html?role=member"], ["Administration Portal", "page.html?p=admin"]];
+  const style = document.createElement("style");
+  style.textContent = "#site-nav{background:var(--dark,#0b0f4d);padding:6px 4%;display:flex;flex-wrap:wrap;justify-content:center;gap:2px}" +
+    "#site-nav a{color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:8px 10px}" +
+    "#site-nav button{display:none}.top nav{display:none!important}" +
+    "@media(max-width:700px){#site-nav{flex-direction:column}#site-nav button{display:block}#site-nav:not(.open) a{display:none}}";
+  document.head.append(style);
+  const nav = document.createElement("div");
+  nav.id = "site-nav";
+  const button = document.createElement("button");
+  button.textContent = "☰ Menu";
+  button.onclick = () => nav.classList.toggle("open");
+  nav.append(button);
+  links.forEach(([text, href]) => {
+    const a = document.createElement("a");
+    a.textContent = text;
+    a.href = href;
+    nav.append(a);
+  });
+  document.body.prepend(nav);
+})();
