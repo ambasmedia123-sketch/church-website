@@ -12,12 +12,45 @@ article{background:#fff;border-top:4px solid var(--accent);border-radius:10px;pa
 article img{display:block;max-width:100%;border-radius:8px}
 article button{width:auto;margin:8px 8px 0 0;padding:6px 14px}
 textarea{width:100%;padding:12px;margin-bottom:10px;font:inherit}
+body.about{background:radial-gradient(circle at 0 0,var(--primary),transparent 55%),radial-gradient(circle at 100% 0,rgba(255,200,0,.18),transparent 45%),#090b24;color:#e4e5f2;min-height:100vh}
+.about header{background:transparent}
+.about main{max-width:1200px}
+.about a{color:var(--accent)}
+.about article{color:#14173d}
+#story{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+#story section,#pledge{background:rgba(20,24,70,.75);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:30px;box-shadow:0 0 30px rgba(17,26,140,.35)}
+#story section:hover{border-color:var(--accent);box-shadow:0 0 40px rgba(255,200,0,.25)}
+#story h2,#pledge h2{color:var(--accent);padding-bottom:18px;border-bottom:2px solid;border-image:linear-gradient(90deg,var(--accent),transparent) 1}
+#story p{color:#c9cbe0}
+#pledge{margin-top:24px;text-align:center;font-size:1.15rem}
+.lead{text-align:center;font-size:1.2rem;margin-bottom:32px}
 </style>
 </head>
 <body>
 <header><h1 id="heading"></h1></header>
 <main>
   <p id="msg"></p>
+  <div id="about" hidden>
+    <p class="lead">God Will Build His Temple</p>
+    <div id="story">
+      <section><h2>Our Philosophy</h2>
+        <p>We believe in raising a generation of passionate believers who are committed to knowing God, living by His Word, walking in the power of the Holy Spirit, and making Christ known to the world.</p>
+        <p>We believe that prayer, worship, holiness, fellowship, and the teaching of God’s Word are essential to spiritual growth and victorious Christian living. Our desire is to see lives transformed, destinies restored, and people established in the truth of God’s Word.</p></section>
+      <section><h2>Our Mission</h2>
+        <p>To proclaim the Gospel of Jesus Christ, lead souls to salvation, raise spiritually empowered believers, and establish a people committed to prayer, worship, and the advancement of God’s Kingdom.</p>
+        <p>We seek to transform lives through the power of the Holy Spirit, demonstrate the love and character of Christ, equip believers for effective Christian service, and spread the message of salvation to the nations.</p></section>
+      <section><h2>Our Statement of Faith</h2>
+        <p>We believe in one true and living God, eternally existing as God the Father, God the Son, and God the Holy Spirit.</p>
+        <p>We believe in Jesus Christ, the Son of God, who came into the world, died for our sins, was buried, and rose again on the third day. We believe that salvation is found through faith in Jesus Christ alone.</p>
+        <p>We believe in the Holy Spirit, who dwells in believers, empowers them for Christian living, guides them into all truth, and equips them with spiritual gifts for the work of ministry.</p>
+        <p>We believe in the Holy Bible as the inspired, infallible, and authoritative Word of God and the foundation of our faith and Christian conduct.</p>
+        <p>We believe in water baptism by immersion as an expression of faith in Jesus Christ and identification with His death, burial, and resurrection.</p>
+        <p>We believe in Holy Communion (the Lord’s Supper), as instituted by our Lord Jesus Christ, observed in remembrance of His sacrifice and as a proclamation of His death until He comes.</p>
+        <p>We believe in the power of prayer, worship, holiness, and fellowship among believers. We believe in divine healing, God’s intervention in the affairs of humanity, and the manifestation of the gifts and power of the Holy Spirit.</p>
+        <p>We believe in the second coming of Jesus Christ, the resurrection of the dead, the final judgment, and eternal life through Him.</p></section>
+    </div>
+    <div id="pledge"><h2>Our Commitment</h2><p>To live for Christ, serve humanity, proclaim salvation, and advance the Kingdom of God through prayer, faith, and the power of the Holy Spirit.</p></div>
+  </div>
   <div id="list"></div>
   <form id="form" hidden>
     <h2 id="mode">Add to this page</h2>
@@ -42,13 +75,17 @@ function add(tag, text, parent) {
   parent.append(e);
   return e;
 }
-$("heading").textContent = TITLES[page];
+$("heading").textContent = page === "about" ? "Ambassadors of Salvation Prayer Ministry (ASPM)" : TITLES[page];
+if (page === "about") {
+  document.body.classList.add("about");
+  $("about").hidden = false;
+}
 
 async function load() {
   const { data, error } = await db.from("page_items").select("*").eq("page", page).order("id");
   if (error) return say(error.message);
   $("list").textContent = "";
-  if (!data.length) add("p", "Information coming soon.", $("list"));
+  if (!data.length && page !== "about") add("p", "Information coming soon.", $("list"));
   data.forEach(x => {
     const card = add("article", "", $("list"));
     if (x.image_url) {
