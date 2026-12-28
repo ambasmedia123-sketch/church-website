@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Church news</title>
+<style>
+[hidden]{display:none!important}
+main{max-width:700px}
+textarea{width:100%;padding:12px;margin-bottom:10px;border-radius:8px;font:inherit}
+article{background:#fff;border-left:4px solid var(--accent);padding:14px;margin:12px 0;white-space:pre-wrap}
+article button{width:auto;margin-top:8px;padding:6px 14px}
+</style>
+</head>
+<body>
+<header><h1>Church news</h1></header>
+<main>
+  <p><a href="index.html">Home</a></p>
+  <form id="form" hidden>
+    <select name="kind"><option value="news">News</option><option value="event">Upcoming event</option></select>
+    <input name="title" placeholder="Title" required>
+    <textarea name="body" rows="4" placeholder="Details"></textarea>
+    <input name="event_date" type="date" aria-label="Event date (events only)">
+    <button>Publish</button>
+  </form>
+  <p id="msg"></p>
+  <h2>Upcoming events</h2><div id="events"></div>
+  <h2>News</h2><div id="news"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+function add(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+async function isStaff() {
+  const { data: { user } } = await db.auth.getUser();
+  return !!user && ["admin", "secretary"].includes(await getRole(user.id));
+}
+let staff = false;
+const today = new Date().toISOString().slice(0, 10);
+
+async function load() {
+  const { data, error } = await db.from("posts").select("*").order("created_at", { ascending: false });
+  if (error) return say(error.message);
+  $("news").textContent = $("events").textContent = "";
+  const events = data.filter(p => p.kind === "event" && p.event_date >= today).sort((a, b) => a.event_date.localeCompare(b.event_date));
+  const news = data.filter(p => p.kind === "news");
+  for (const [list, id] of [[events, "events"], [news, "news"]]) {
+    if (!list.length) add("p", "Nothing yet.", $(id));
+    list.forEach(p => {
+      const card = add("article", "", $(id));
+      add("strong", p.title, card);
+      add("div", p.event_date || new Date(p.created_at).toDateString(), card);
+      add("div", p.body || "", card);
+      if (staff) add("button", "Remove", card).onclick = async () => {
+        if (!confirm("Remove this post?")) return;
+        const r = await db.from("posts").delete().eq("id", p.id);
+        if (r.error) return say(r.error.message);
+        load();
+      };
+    });
+  }
+}
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const row = Object.fromEntries(new FormData(e.target));
+  if (row.kind === "event" && !row.event_date) return say("Choose the event date.");
+  if (row.kind === "news" || !row.event_date) row.event_date = null;
+  const { error } = await db.from("posts").insert(row);
+  if (error) return say(error.message);
+  e.target.reset();
+  say("Published.");
+  load();
+};
+(async () => {
+  staff = await isStaff();
+  $("form").hidden = !staff;
+  load();
+})();
+</script>
+</body>
+</html>

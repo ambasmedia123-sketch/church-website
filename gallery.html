@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<title>Photo gallery</title>
+<style>
+[hidden]{display:none!important}
+main{max-width:900px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#grid button{margin-top:4px;padding:8px}
+</style>
+</head>
+<body>
+<header><h1>Photo gallery</h1></header>
+<main>
+  <p><a href="dashboard.html">Back to dashboard</a></p>
+  <div id="staff" hidden>
+    <input id="name" placeholder="Album name, e.g. Sunday service 3 January">
+    <input id="files" type="file" accept="image/*" multiple>
+    <button id="up">Upload pictures</button>
+  </div>
+  <p id="msg"></p>
+  <select id="albums"></select>
+  <div id="grid"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+function add(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+async function isStaff() {
+  const { data: { user } } = await db.auth.getUser();
+  return !!user && ["admin", "secretary"].includes(await getRole(user.id));
+}
+const box = () => db.storage.from("gallery");
+let staff = false;
+
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = img.width * k;
+  c.height = img.height * k;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(done => c.toBlob(done, "image/jpeg", 0.82));
+}
+async function loadAlbums(pick) {
+  const { data, error } = await db.from("albums").select("*").order("created_at", { ascending: false });
+  if (error) return say(error.message);
+  $("albums").textContent = "";
+  data.forEach(a => add("option", a.title, $("albums")).value = a.id);
+  if (pick) $("albums").value = pick;
+  if (!data.length) say("No pictures yet.");
+  show();
+}
+async function show() {
+  const grid = $("grid");
+  grid.textContent = "";
+  if (!$("albums").value) return;
+  const { data, error } = await db.from("photos").select("*").eq("album_id", $("albums").value);
+  if (error) return say(error.message);
+  if (!data.length) return;
+  const links = await box().createSignedUrls(data.map(p => p.path), 3600);
+  if (links.error) return say(links.error.message);
+  grid.textContent = "";
+  data.forEach((p, i) => {
+    const item = add("div", "", grid);
+    const img = add("img", "", item);
+    img.src = links.data[i].signedUrl;
+    img.alt = "Church picture";
+    img.loading = "lazy";
+    add("button", "Download", item).onclick = async () => {
+      const r = await box().createSignedUrl(p.path, 60, { download: true });
+      if (r.error) return say(r.error.message);
+      location.href = r.data.signedUrl;
+    };
+    if (staff) add("button", "Delete", item).onclick = async () => {
+      if (!confirm("Delete this picture?")) return;
+      const r = await box().remove([p.path]);
+      if (r.error) return say(r.error.message);
+      await db.from("photos").delete().eq("id", p.id);
+      show();
+    };
+  });
+}
+$("albums").onchange = show;
+$("up").onclick = async () => {
+  const title = $("name").value.trim(), files = [...$("files").files];
+  if (!title || !files.length) return say("Enter an album name and choose pictures.");
+  $("up").disabled = true;
+  try {
+    const a = await db.from("albums").upsert({ title }, { onConflict: "title" }).select().single();
+    if (a.error) throw a.error;
+    for (const [i, f] of files.entries()) {
+      say("Uploading " + (i + 1) + " of " + files.length + "…");
+      const path = a.data.id + "/" + Date.now() + "-" + i + ".jpg";
+      const up = await box().upload(path, await shrink(f), { contentType: "image/jpeg" });
+      if (up.error) throw up.error;
+      const row = await db.from("photos").insert({ album_id: a.data.id, path });
+      if (row.error) throw row.error;
+    }
+    say("Upload complete.");
+    $("files").value = "";
+    loadAlbums(a.data.id);
+  } catch (e) { say("Upload stopped: " + e.message); }
+  $("up").disabled = false;
+};
+(async () => {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return location.href = "login.html?role=member";
+  staff = await isStaff();
+  $("staff").hidden = !staff;
+  loadAlbums();
+})();
+</script>
+</body>
+</html>
