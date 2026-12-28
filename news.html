@@ -22,6 +22,7 @@ article button{width:auto;margin-top:8px;padding:6px 14px}
     <select name="kind"><option value="news">News</option><option value="event">Upcoming event</option></select>
     <input name="title" placeholder="Title" required>
     <textarea name="body" rows="4" placeholder="Details"></textarea>
+    <input name="venue" placeholder="Venue (events)">
     <input name="event_date" type="date" aria-label="Event date (events only)">
     <label>Flyer (optional) <input id="flyer" type="file" accept="image/*"></label>
     <button>Publish</button>
@@ -60,7 +61,7 @@ async function load() {
     list.forEach(p => {
       const card = add("article", "", $(id));
       add("strong", p.title, card);
-      add("div", p.event_date || new Date(p.created_at).toDateString(), card);
+      add("div", [p.event_date || new Date(p.created_at).toDateString(), p.venue].filter(Boolean).join(" · "), card);
       add("div", p.body || "", card);
       if (p.image_path) {
         const link = add("a", "", card);
