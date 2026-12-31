@@ -1,0 +1,1 @@
+{ "rewrites": [ { "source": "/g/:t", "destination": "/api/share?og=1&t=:t" } ] }
