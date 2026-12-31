@@ -3,124 +3,189 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css">
+<meta name="referrer" content="no-referrer">
 <title>Photo gallery</title>
+<link rel="stylesheet" href="style.css">
 <style>
 [hidden]{display:none!important}
-main{max-width:900px}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
-#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
-#grid button{margin-top:4px;padding:8px}
+header{display:none}
+main{max-width:none;padding:0}
+#hero{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;color:#fff;padding:16px;background-size:cover;background-position:center 25%;background-color:var(--primary)}
+#hero h1{font-size:clamp(2rem,6vw,4.5rem);text-transform:uppercase;letter-spacing:2px;text-shadow:0 2px 12px #000a}
+#hero p{margin:0;letter-spacing:4px;text-transform:uppercase;text-shadow:0 1px 6px #000}
+#hero button{width:auto;background:#0003;border:1px solid #fff;color:#fff;border-radius:0;padding:16px 36px;letter-spacing:2px}
+#body{padding:28px 4%;min-height:60vh}
+#folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}
+.folder{cursor:pointer;background:#fff;box-shadow:0 8px 24px #14173d1f;border-radius:10px;overflow:hidden;transition:transform .2s}
+.folder:hover{transform:translateY(-5px)}
+.folder img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--primary)}
+.folder div{padding:12px;text-align:center}
+#grid{columns:4 220px;column-gap:8px}
+#grid img{width:100%;display:block;margin-bottom:8px;cursor:pointer}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+.tools>*{width:auto;margin:0}
+dialog{border:0;padding:0;background:#000;width:100vw;max-width:100vw;height:100vh;max-height:100vh;text-align:center;color:#fff}
+#big{max-width:100%;max-height:calc(100vh - 90px);object-fit:contain}
+dialog button,dialog a{display:inline-block;width:auto;margin:6px;padding:10px 16px;background:#222;color:#fff;border-radius:6px;font-size:15px;text-decoration:none}
 </style>
 </head>
 <body>
-<header><h1>Photo gallery</h1></header>
 <main>
-  <p><a href="dashboard.html">Back to dashboard</a></p>
-  <div id="staff" hidden>
-    <p><a href="share.html">🔗 Share pictures by link</a></p>
-    <input id="name" placeholder="Album name, e.g. Sunday service 3 January">
-    <input id="files" type="file" accept="image/*" multiple>
-    <button id="up">Upload pictures</button>
-  </div>
-  <p id="msg"></p>
-  <select id="albums"></select>
-  <div id="grid"></div>
+  <section id="hero"><p>Ambassadors of Salvation</p><h1 id="title">Photo Gallery</h1><p id="date"></p><button id="enter">VIEW GALLERY</button></section>
+  <section id="body">
+    <div class="tools" id="nav"><button id="all" hidden>← All folders</button><a id="home" href="dashboard.html">Back to my page</a></div>
+    <div id="staff" hidden>
+      <div class="tools"><input id="name" placeholder="Folder name"><input id="when" type="date" aria-label="Event date"><input id="files" type="file" accept="image/*" multiple><button id="up">Upload pictures</button><a href="share.html">🔗 Share links</a></div>
+    </div>
+    <p id="msg">Loading…</p>
+    <div id="folders"></div>
+    <div id="grid"></div>
+  </section>
+  <dialog id="box"><img id="big" alt="Church picture"><br><button id="prev">‹ Previous</button><button id="next">Next ›</button><a id="save">Download</a><button id="cover">Set as cover</button><button id="del">Delete</button><button id="close">Close</button></dialog>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const say = t => $("msg").textContent = t;
-function add(tag, text, parent) {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  parent.append(e);
-  return e;
-}
-async function isStaff() {
-  const { data: { user } } = await db.auth.getUser();
-  return !!user && ["admin", "secretary"].includes(await getRole(user.id));
-}
-const box = () => db.storage.from("gallery");
-let staff = false;
+const token = new URLSearchParams(location.search).get("t");
+const store = () => db.storage.from("gallery");
+let staff = false, albums = [], photos = [], current = null, at = 0, canSave = true;
+const check = r => { if (r.error) throw r.error; return r.data; };
+const day = d => d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
 
+// Visitors use the share link; members read the database
+async function fetchData(id) {
+  if (token) {
+    const r = await fetch("/api/share?t=" + encodeURIComponent(token) + "&album=" + (id || ""));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    canSave = d.download;
+    return d;
+  }
+  const list = check(await db.from("albums").select("*").order("created_at", { ascending: false }));
+  const covers = await Promise.all(list.map(async a => {
+    const path = a.cover_path || check(await db.from("photos").select("path").eq("album_id", a.id).order("id").limit(1))[0]?.path;
+    return path ? (await store().createSignedUrl(path, 3600)).data?.signedUrl : null;
+  }));
+  let shots = [];
+  if (id) {
+    const rows = check(await db.from("photos").select("*").eq("album_id", id).order("id"));
+    const links = rows.length ? check(await store().createSignedUrls(rows.map(p => p.path), 3600)) : [];
+    shots = rows.map((p, i) => ({ ...p, view: links[i].signedUrl }));
+  }
+  return { albums: list.map((a, i) => ({ id: a.id, title: a.title, date: a.event_date, cover: covers[i] })), photos: shots };
+}
+async function open(id) {
+  try {
+    say("Loading…");
+    const d = await fetchData(id);
+    albums = d.albums;
+    photos = d.photos;
+    current = id || (token && albums.length === 1 ? albums[0].id : null);
+    if (current && !id) return open(current);
+    draw();
+  } catch (e) { say(e.message); }
+}
+function draw() {
+  const a = albums.find(x => x.id === current);
+  const cover = (a || albums[0])?.cover;
+  $("hero").style.backgroundImage = cover ? 'linear-gradient(#0003,#0008),url("' + cover + '")' : "";
+  $("title").textContent = a ? a.title : "Photo Gallery";
+  $("date").textContent = day(a?.date);
+  $("all").hidden = !current || (token && albums.length < 2);
+  $("folders").textContent = $("grid").textContent = "";
+  say(current ? (photos.length ? "" : "No pictures yet.") : (albums.length ? "" : "No folders yet."));
+  if (!current) albums.forEach(x => {
+    const card = document.createElement("div");
+    card.className = "folder";
+    const img = document.createElement("img");
+    img.alt = "";
+    if (x.cover) img.src = x.cover;
+    const text = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = x.title;
+    const when = document.createElement("div");
+    when.textContent = day(x.date);
+    text.append(name, when);
+    card.append(img, text);
+    card.onclick = () => open(x.id);
+    $("folders").append(card);
+  });
+  else photos.forEach((p, i) => {
+    const img = document.createElement("img");
+    img.src = p.view;
+    img.alt = "Church picture";
+    img.loading = "lazy";
+    img.onclick = () => { show(i); $("box").showModal(); };
+    $("grid").append(img);
+  });
+}
+function show(i) {
+  at = (i + photos.length) % photos.length;
+  $("big").src = photos[at].view;
+  $("save").href = photos[at].view + "&download=";
+  $("save").hidden = !canSave;
+  $("cover").hidden = $("del").hidden = !staff;
+}
+$("prev").onclick = () => show(at - 1);
+$("next").onclick = () => show(at + 1);
+$("close").onclick = () => $("box").close();
+$("all").onclick = () => open(null);
+$("enter").onclick = () => $("body").scrollIntoView({ behavior: "smooth" });
+$("cover").onclick = async () => {
+  const r = await db.from("albums").update({ cover_path: photos[at].path }).eq("id", current);
+  $("box").close();
+  if (r.error) return say(r.error.message);
+  await open(current);
+  say("Cover changed.");
+};
+$("del").onclick = async () => {
+  if (!confirm("Delete this picture?")) return;
+  const p = photos[at];
+  $("box").close();
+  const r = await store().remove([p.path]);
+  if (r.error) return say(r.error.message);
+  await db.from("albums").update({ cover_path: null }).eq("cover_path", p.path);
+  await db.from("photos").delete().eq("id", p.id);
+  open(current);
+};
 async function shrink(file) {
-  const img = await createImageBitmap(file);
-  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const img = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(img.width, img.height));
   const c = document.createElement("canvas");
   c.width = img.width * k;
   c.height = img.height * k;
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return new Promise(done => c.toBlob(done, "image/jpeg", 0.82));
 }
-async function loadAlbums(pick) {
-  const { data, error } = await db.from("albums").select("*").order("created_at", { ascending: false });
-  if (error) return say(error.message);
-  $("albums").textContent = "";
-  data.forEach(a => add("option", a.title, $("albums")).value = a.id);
-  if (pick) $("albums").value = pick;
-  if (!data.length) say("No pictures yet.");
-  show();
-}
-async function show() {
-  const grid = $("grid");
-  grid.textContent = "";
-  if (!$("albums").value) return;
-  const { data, error } = await db.from("photos").select("*").eq("album_id", $("albums").value);
-  if (error) return say(error.message);
-  if (!data.length) return;
-  const links = await box().createSignedUrls(data.map(p => p.path), 3600);
-  if (links.error) return say(links.error.message);
-  grid.textContent = "";
-  data.forEach((p, i) => {
-    const item = add("div", "", grid);
-    const img = add("img", "", item);
-    img.src = links.data[i].signedUrl;
-    img.alt = "Church picture";
-    img.loading = "lazy";
-    add("button", "Download", item).onclick = async () => {
-      const r = await box().createSignedUrl(p.path, 60, { download: true });
-      if (r.error) return say(r.error.message);
-      location.href = r.data.signedUrl;
-    };
-    if (staff) add("button", "Delete", item).onclick = async () => {
-      if (!confirm("Delete this picture?")) return;
-      const r = await box().remove([p.path]);
-      if (r.error) return say(r.error.message);
-      await db.from("photos").delete().eq("id", p.id);
-      show();
-    };
-  });
-}
-$("albums").onchange = show;
 $("up").onclick = async () => {
   const title = $("name").value.trim(), files = [...$("files").files];
-  if (!title || !files.length) return say("Enter an album name and choose pictures.");
+  if (!title || !files.length) return say("Enter a folder name and choose pictures.");
   $("up").disabled = true;
   try {
-    const a = await db.from("albums").upsert({ title }, { onConflict: "title" }).select().single();
-    if (a.error) throw a.error;
+    const row = { title };
+    if ($("when").value) row.event_date = $("when").value;
+    const a = check(await db.from("albums").upsert(row, { onConflict: "title" }).select().single());
     for (const [i, f] of files.entries()) {
       say("Uploading " + (i + 1) + " of " + files.length + "…");
-      const path = a.data.id + "/" + Date.now() + "-" + i + ".jpg";
-      const up = await box().upload(path, await shrink(f), { contentType: "image/jpeg" });
-      if (up.error) throw up.error;
-      const row = await db.from("photos").insert({ album_id: a.data.id, path });
-      if (row.error) throw row.error;
+      const path = a.id + "/" + Date.now() + "-" + i + ".jpg";
+      check(await store().upload(path, await shrink(f), { contentType: "image/jpeg" }));
+      check(await db.from("photos").insert({ album_id: a.id, path }));
     }
-    say("Upload complete.");
     $("files").value = "";
-    loadAlbums(a.data.id);
+    await open(a.id);
   } catch (e) { say("Upload stopped: " + e.message); }
   $("up").disabled = false;
 };
 (async () => {
-  const { data: { user } } = await db.auth.getUser();
-  if (!user) return location.href = "login.html?role=member";
-  staff = await isStaff();
-  $("staff").hidden = !staff;
-  loadAlbums();
+  if (token) $("home").hidden = true;
+  else {
+    const user = (await db.auth.getUser()).data.user;
+    if (!user) return location.href = "login.html?role=member";
+    staff = ["admin", "secretary"].includes(await getRole(user.id));
+    $("staff").hidden = !staff;
+  }
+  open(null);
 })();
 </script>
 </body>

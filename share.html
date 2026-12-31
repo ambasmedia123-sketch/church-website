@@ -73,7 +73,7 @@ async function links() {
   if (error) return say(error.message);
   $("links").textContent = "";
   data.forEach(s => {
-    const url = location.origin + "/share.html?t=" + s.token;
+    const url = location.origin + "/g/" + s.token;
     const box = add("div", "", $("links"));
     box.className = "box";
     add("strong", (s.albums?.title || "All folders") + " · " + (s.allow_download ? "View and download" : "View only") + (s.expires_on ? " · ends " + s.expires_on : ""), box);
@@ -82,11 +82,30 @@ async function links() {
     add("button", "Send on WhatsApp", box).onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent("Church pictures: " + url), "_blank");
     add("button", "Switch off link", box).onclick = async () => {
       if (!confirm("Switch off this link?")) return;
+      if (s.preview_url) await db.storage.from("flyers").remove([s.preview_url.split("/").pop()]);
       const r = await db.from("shares").delete().eq("token", s.token);
       if (r.error) return say(r.error.message);
       links();
     };
   });
+}
+// Small public picture that WhatsApp shows with the link
+async function makePreview(id) {
+  let q = db.from("albums").select("id,cover_path").order("created_at", { ascending: false }).limit(1);
+  if (id) q = q.eq("id", id);
+  const [a] = (await q).data;
+  const path = a.cover_path || (await db.from("photos").select("path").eq("album_id", a.id).order("id").limit(1)).data[0].path;
+  const img = await createImageBitmap((await db.storage.from("gallery").download(path)).data);
+  const c = document.createElement("canvas");
+  c.width = 1200;
+  c.height = 630;
+  const k = Math.max(1200 / img.width, 630 / img.height);
+  c.getContext("2d").drawImage(img, (1200 - img.width * k) / 2, (630 - img.height * k) * 0.25, img.width * k, img.height * k);
+  const blob = await new Promise(done => c.toBlob(done, "image/jpeg", 0.75));
+  const name = "share-" + Date.now() + ".jpg";
+  const up = await db.storage.from("flyers").upload(name, blob, { contentType: "image/jpeg" });
+  if (up.error) throw up.error;
+  return db.storage.from("flyers").getPublicUrl(name).data.publicUrl;
 }
 async function manage() {
   const user = (await db.auth.getUser()).data.user;
@@ -99,7 +118,9 @@ async function manage() {
   $("manage").hidden = false;
   say("");
   $("make").onclick = async () => {
-    const r = await db.from("shares").insert({ album_id: $("folder").value || null, allow_download: $("perm").value === "yes", expires_on: $("ends").value || null });
+    say("Creating link…");
+    const preview_url = await makePreview($("folder").value).catch(() => null);
+    const r = await db.from("shares").insert({ preview_url, album_id: $("folder").value || null, allow_download: $("perm").value === "yes", expires_on: $("ends").value || null });
     if (r.error) return say(r.error.message);
     say("Link created.");
     links();
@@ -107,7 +128,7 @@ async function manage() {
   links();
 }
 $("albums").onchange = () => view($("albums").value);
-token ? view() : manage();
+token ? location.replace("gallery.html?t=" + encodeURIComponent(token)) : manage();
 </script>
 </body>
 </html>
