@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Church pictures</title>
+<link rel="stylesheet" href="style.css">
+<style>
+[hidden]{display:none!important}
+main{max-width:900px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#grid a{display:block;text-align:center;font-weight:600}
+.box{background:#fff;border-left:4px solid var(--accent);padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.box button{margin-top:6px;padding:8px}
+</style>
+</head>
+<body>
+<header><h1 id="heading">Church pictures</h1></header>
+<main>
+  <p id="msg">Loading…</p>
+  <section id="manage" hidden>
+    <p><a href="gallery.html">Back to gallery</a></p>
+    <label>Folder <select id="folder"><option value="">All folders</option></select></label>
+    <label>Permission <select id="perm"><option value="">View only</option><option value="yes">View and download</option></select></label>
+    <label>Link ends on (optional) <input id="ends" type="date"></label>
+    <button id="make">Create share link</button>
+    <div id="links"></div>
+  </section>
+  <section id="viewer" hidden><select id="albums"></select><div id="grid"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+const token = new URLSearchParams(location.search).get("t");
+function add(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+
+// Visitor with a link
+async function view(album) {
+  say("Loading…");
+  const r = await fetch("/api/share?t=" + encodeURIComponent(token) + "&album=" + (album || ""));
+  const data = await r.json().catch(() => ({ error: "The pictures could not be loaded." }));
+  if (!r.ok) return say(data.error);
+  say(data.photos.length ? "" : "No pictures yet.");
+  $("viewer").hidden = false;
+  $("albums").textContent = "";
+  data.albums.forEach(a => add("option", a.title, $("albums")).value = a.id);
+  $("albums").value = data.album;
+  $("grid").textContent = "";
+  data.photos.forEach(p => {
+    const item = add("div", "", $("grid"));
+    const img = add("img", "", item);
+    img.src = p.view;
+    img.alt = "Church picture";
+    img.loading = "lazy";
+    if (p.download) add("a", "Download", item).href = p.download;
+    else img.oncontextmenu = e => e.preventDefault();
+  });
+}
+
+// Admin or secretary
+async function links() {
+  const { data, error } = await db.from("shares").select("*, albums(title)").order("created_at", { ascending: false });
+  if (error) return say(error.message);
+  $("links").textContent = "";
+  data.forEach(s => {
+    const url = location.origin + "/share.html?t=" + s.token;
+    const box = add("div", "", $("links"));
+    box.className = "box";
+    add("strong", (s.albums?.title || "All folders") + " · " + (s.allow_download ? "View and download" : "View only") + (s.expires_on ? " · ends " + s.expires_on : ""), box);
+    add("div", url, box);
+    add("button", "Copy link", box).onclick = async () => { await navigator.clipboard.writeText(url); say("Link copied."); };
+    add("button", "Send on WhatsApp", box).onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent("Church pictures: " + url), "_blank");
+    add("button", "Switch off link", box).onclick = async () => {
+      if (!confirm("Switch off this link?")) return;
+      const r = await db.from("shares").delete().eq("token", s.token);
+      if (r.error) return say(r.error.message);
+      links();
+    };
+  });
+}
+async function manage() {
+  const user = (await db.auth.getUser()).data.user;
+  const role = user && await getRole(user.id);
+  if (role !== "admin" && role !== "secretary") return location.href = "login.html?role=admin";
+  $("heading").textContent = "Share pictures";
+  const { data, error } = await db.from("albums").select("*").order("created_at", { ascending: false });
+  if (error) return say(error.message);
+  data.forEach(a => add("option", a.title, $("folder")).value = a.id);
+  $("manage").hidden = false;
+  say("");
+  $("make").onclick = async () => {
+    const r = await db.from("shares").insert({ album_id: $("folder").value || null, allow_download: $("perm").value === "yes", expires_on: $("ends").value || null });
+    if (r.error) return say(r.error.message);
+    say("Link created.");
+    links();
+  };
+  links();
+}
+$("albums").onchange = () => view($("albums").value);
+token ? view() : manage();
+</script>
+</body>
+</html>
