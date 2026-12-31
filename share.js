@@ -12,8 +12,8 @@ module.exports = async (req, res) => {
       headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
       body: body && JSON.stringify(body)
     });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.message || "Request failed");
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status + " " + path.split("?")[0] + " " + (data.message || data.error || ""));
     return data;
   }
 
@@ -41,6 +41,6 @@ module.exports = async (req, res) => {
     }
     res.json({ albums, album: chosen?.id, photos });
   } catch (e) {
-    res.status(500).json({ error: "The pictures could not be loaded." });
+    res.status(500).json({ error: "The pictures could not be loaded: " + e.message });
   }
 };
